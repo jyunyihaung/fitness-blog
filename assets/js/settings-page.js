@@ -221,12 +221,17 @@ async function initialize() {
   });
 
   enablePlansButton.addEventListener("click", async () => {
-    if (!spreadsheet?.id || !window.confirm("將在目前連線的 Google Sheet 加入三個訓練計畫工作表和版本標記。這是新增資料結構，不會刪除既有 Sessions / Sets。確定啟用？")) return;
+    const selected = spreadsheet;
+    if (!selected?.id || !window.confirm("將在「" + (selected.name || selected.id) + "」補齊課表、SessionPlanSets 快照表、關聯欄位和版本標記。建議先備份。這是新增資料結構，不會刪除既有 Sessions / Sets。確定啟用？")) return;
     setBusy(true);
     schemaStatus.textContent = "正在建立訓練計畫資料表…";
     try {
       const token = googleAuth.getValidAccessToken() ?? await googleAuth.getAccessToken();
-      const result = await enableTrainingPlanStorage(spreadsheet.id, token);
+      if (spreadsheet?.id !== selected.id) {
+        schemaStatus.textContent = "已切換試算表，請重新確認。";
+        return;
+      }
+      const result = await enableTrainingPlanStorage(selected.id, token);
       schemaStatus.textContent = result.createdSheets.length
         ? `訓練計畫資料表已啟用（新增 ${result.createdSheets.length} 張表）。`
         : "訓練計畫資料表已通過檢查。";

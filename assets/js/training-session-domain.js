@@ -1,5 +1,6 @@
 // Phase 3: link actual Sessions/Sets to planned prescriptions without
 // changing the legacy v1 required columns or treating targets as performance.
+import { captureSlots, matchSlots } from "./training-snapshot.js";
 import { plannedRowsToExercises } from "./training-plan-editor.js";
 import { formatPlannedItem } from "./training-plan-view.js";
 import { createWorkoutRecords, validateWorkoutInput } from "./record-validation.js";
@@ -9,11 +10,11 @@ export const EXECUTION_LINK_HEADERS = Object.freeze({
   Sets: ["planned_set_id"],
 });
 
-export function buildExecutionHeaderRepairs(headerRows) {
+export function buildExecutionHeaderRepairs(headerRows, additional = {}) {
   return Object.entries(EXECUTION_LINK_HEADERS).flatMap(([title, columns]) => {
     const headers = (headerRows[title] ?? []).map((h) => String(h).trim());
     if (headers.length !== new Set(headers).size) throw new Error(title + " 包含重複欄位。");
-    const missing = columns.filter((h) => !headers.includes(h));
+    const missing = [...columns, ...(additional[title] ?? [])].filter((h) => !headers.includes(h));
     if (!missing.length) return [];
     let index = headers.length + 1;
     let col = "";
@@ -38,6 +39,7 @@ export function buildPlannedTrainingDraft(plan, workout, { now = new Date() } = 
   if (workout.status !== "planned" || !workout.items?.length) {
     throw new Error("此訓練日沒有可執行的處方。");
   }
+  const slots = captureSlots(workout.items);
   const exercises = plannedRowsToExercises(workout.items);
   const skipped = exercises.filter(x => x.planKind === "activity").map(x => x.name);
   const actualExercises = exercises.filter(x => x.planKind !== "activity").map((exercise) => {
@@ -45,7 +47,7 @@ export function buildPlannedTrainingDraft(plan, workout, { now = new Date() } = 
       row.planned_set_id === exercise.groupId && !row.exercise_group_id);
     return {
       name: exercise.name, category: exercise.category,
-      sets: exercise.sets.map((set) => {
+      sets: exercise.sets.map((set, i) => {
         const planned = workout.items.find((row) => row.planned_set_id === set.plannedSetId);
         const original = planned ?? (isLegacy
           ? workout.items.find((row) => row.planned_set_id === exercise.groupId)
@@ -54,6 +56,7 @@ export function buildPlannedTrainingDraft(plan, workout, { now = new Date() } = 
         const repsAreFixed = set.repsKind === "fixed";
         return {
           plannedSetId: set.plannedSetId || (isLegacy ? exercise.groupId : ""),
+          plannedSetIndex: String(isLegacy ? i + 1 : 1),
           target: original ? formatPlannedItem(original) : "請確認教練目標",
           // The plan's 「紀錄」 belongs to the prescription. Show it below
           // the coach target, never prefill the editable actual-set notes.
@@ -75,7 +78,7 @@ export function buildPlannedTrainingDraft(plan, workout, { now = new Date() } = 
     planTitle: plan.title, trainingDate: todayLocal(now),
     title: workout.title || ("Week " + workout.week_number + " Day " + workout.day_number),
     durationMinutes: "60", notes: "",
-    exercises: actualExercises, skipped,
+    exercises: actualExercises, skipped, slots,
     startedAt: now.toISOString(),
   };
 }
@@ -111,8 +114,13 @@ export function prepareCompletedPlannedWorkout(draft, editorExercises, {
   for (const exercise of completed) {
     for (const set of exercise.sets) {
       records.sets[index].planned_set_id = set.plannedSetId || "";
+      records.sets[index].planned_set_index = set.plannedSetIndex || "";
       index += 1;
     }
+  }
+  records.snapshots = draft.slots.map(row => ({ ...row, session_id: sessionId }));
+  if (!matchSlots(records.session, records.snapshots, records.sets)) {
+    throw new Error("處方組序重複或無法對應，請檢查訓練組數。");
   }
   return { input, records };
 }

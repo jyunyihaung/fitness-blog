@@ -5,7 +5,7 @@ import {
   createTrainingPlan, listTrainingPlanRecords, readTrainingDayLinks, replacePlannedDayExercises,
   updatePlannedWorkout, updateTrainingPlanMetadata,
 } from "./training-plan-storage.js";
-import { createBlankNormalizedPlan, groupTrainingPlan, parseLocalPlanJson } from "./training-plan-view.js";
+import { formatPlannedReps, formatPlannedLoad, createBlankNormalizedPlan, groupTrainingPlan, parseLocalPlanJson } from "./training-plan-view.js";
 import { plannedRowsToExercises } from "./training-plan-editor.js";
 import { createWorkoutEditor } from "./workout-editor.js";
 
@@ -124,9 +124,10 @@ function renderLinks(output, result) {
     ? "本日關聯訓練共 " + sessions.length + " 次。"
     : "找不到可確認的本日訓練紀錄。"));
   output.append(textNode("p", "依目前已儲存的課表比對，訓練當時的處方可能不同。"));
+  if (result.snapshotReadFailed) output.append(textNode("p", "無法讀取快照，請確認連線與快照工作表後重試。"));
   if (issues.length) output.append(textNode("p", "有 " + issues.length + " 筆識別碼缺漏、重複或不一致，已排除。"));
   const labels = { linked: "已對應", extra: "額外組（無處方 ID）", unresolved: "找不到對應處方" };
-  for (const { session, entries } of sessions) {
+  for (const { session, entries, slots } of sessions) {
     output.append(textNode("h4", session.training_date + " · " + (session.title || "訓練紀錄")));
     if (!entries.length) output.append(textNode("p", "沒有可識別的組數。"));
     const list = document.createElement("ul");
@@ -139,6 +140,26 @@ function renderLinks(output, result) {
         " · " + weight + " × " + reps + (set.rpe ? " · RPE " + set.rpe : "")));
     }
     output.append(list);
+    if (!slots) {
+      if (result.snapshotReadFailed && session.plan_revision) continue;
+      output.append(textNode("p", session.plan_revision
+        ? "快照不完整或組序異常，無法確認當時處方。" : "此紀錄沒有課表快照。"));
+      continue;
+    }
+    const details = document.createElement("details");
+    details.append(textNode("summary", "查看訓練開始時的課表（" + slots.length + " 組）"));
+    const history = document.createElement("ol");
+    for (const { row, actual } of slots) {
+      const notes = row.set_notes || row.coach_notes;
+      const performance = actual
+        ? "實際 " + (actual.weight_kg || "—") + " kg × " + (actual.reps || "—") + " 次" +
+          (actual.rpe ? " · RPE " + actual.rpe : "")
+        : "未記錄";
+      history.append(textNode("li", row.exercise_name + " · " + formatPlannedReps(row) +
+        " · " + formatPlannedLoad(row) + " ｜ " + performance + (notes ? " ｜ " + notes : "")));
+    }
+    details.append(history);
+    output.append(details);
   }
   if (targets.some(({ prescription, matches }) => matches.length &&
       (matches.length > 1 || Number(prescription.target_sets) > 1))) {
@@ -193,6 +214,8 @@ function renderDay() {
   field(workoutForm, "planned_date").value = day.planned_date ?? "";
   field(workoutForm, "notes").value = day.notes ?? "";
   if (day.notes) daySummary.append(textNode("p", day.notes, "plan-day-notes"));
+  if (!records.snapshotsEnabled) daySummary.append(textNode("p",
+    "尚未啟用課表快照。請先備份，再到設定按「啟用訓練計畫資料表」。目前仍可儲存實際訓練。"));
   addHistoryLookup(day);
   planEditor.load(plannedRowsToExercises(day.items));
 }
@@ -346,7 +369,7 @@ startButton.addEventListener("click", () => {
   // Publish only the currently selected plan/day; no credentials or raw Sheet
   // data is stored in localStorage or included in route query parameters.
   window.dispatchEvent(new CustomEvent("fitness:training-plan-start", {
-    detail: { plan, workout, spreadsheetId: getConnection().id },
+    detail: { plan, workout, snapshotsEnabled: records.snapshotsEnabled, spreadsheetId: getConnection().id },
   }));
 });
 

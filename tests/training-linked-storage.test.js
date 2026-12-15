@@ -1,5 +1,6 @@
+import { SNAPSHOT_HEADERS, revisionOf } from "../assets/js/training-snapshot.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HEADERS, appendLinkedWorkoutRecord, replaceWorkoutRecord } from "../assets/js/google-sheets.js";
+import { HEADERS, appendLinkedWorkoutRecord, deleteWorkoutRecord, replaceWorkoutRecord } from "../assets/js/google-sheets.js";
 
 const SHEET = "linked-training-test";
 const TOKEN = "synthetic-token";
@@ -217,4 +218,41 @@ describe("Uncertain linked workout saves", () => {
       .rejects.toMatchObject({ code: "linked_schema_missing", message: expect.stringContaining("設定") });
     expect(state.writes).toHaveLength(0);
   });
+});
+
+it("atomically stores, reconciles, preserves on edit and deletes only the matching snapshot", async () => {
+  const { tables, handler, writes } = fakeWorkbook();
+  vi.stubGlobal("fetch", handler);
+  const payload = record();
+  payload.sets[0].planned_set_index = "2";
+  payload.snapshots = ["1", "2"].map(index => ({
+    session_id: "session-one", workout_id: "day-1", planned_set_id: "planned-set",
+    planned_set_index: index, load_kind: "rpe_target", load_rpe: "7",
+  }));
+  await expect(appendLinkedWorkoutRecord(SHEET, TOKEN, payload)).rejects.toMatchObject({ code: "linked_schema_missing" });
+  expect(writes).toHaveLength(0);
+  tables.get("Sessions").rows[0].push("plan_revision");
+  tables.get("Sets").rows[0].push("planned_set_index");
+  const headers = [...SNAPSHOT_HEADERS].reverse();
+  const rows = [headers, headers.map(key => key === "session_id" ? "other" : "")];
+  tables.set("SessionPlanSets", { id: 9, rows });
+  await appendLinkedWorkoutRecord(SHEET, TOKEN, payload);
+  expect(writes[0]).toHaveLength(3);
+  const hash = await revisionOf(payload.snapshots);
+  expect(tables.get("Sessions").rows[1].at(-1)).toBe(hash);
+  expect(await revisionOf([...payload.snapshots].reverse().map(s => ({ ...s, session_id: "other" })))).toBe(hash);
+  expect((await appendLinkedWorkoutRecord(SHEET, TOKEN, payload)).alreadyExists).toBe(true);
+  rows[2][headers.indexOf("load_rpe")] = "8";
+  await expect(appendLinkedWorkoutRecord(SHEET, TOKEN, payload)).rejects.toMatchObject({ code: "linked_record_conflict" });
+  expect(writes).toHaveLength(1);
+  rows[2][headers.indexOf("load_rpe")] = "7";
+  const edited = record();
+  edited.sets[0].weight_kg = "70";
+  await replaceWorkoutRecord(SHEET, TOKEN, "session-one", edited);
+  expect(tables.get("Sets").rows[1].at(-1)).toBe("2");
+  expect(tables.get("Sessions").rows[1].at(-1)).toBe(hash);
+  expect(rows).toHaveLength(4);
+  await deleteWorkoutRecord(SHEET, TOKEN, "session-one");
+  expect(rows).toHaveLength(2);
+  expect(rows[1][headers.indexOf("session_id")]).toBe("other");
 });
