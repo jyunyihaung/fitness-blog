@@ -78,7 +78,7 @@ window.addEventListener("fitness:training-plan-start", (event) => {
     const { plan, workout, spreadsheetId } = event.detail ?? {};
     const draft = buildPlannedTrainingDraft(plan, workout);
     active = {
-      draft, spreadsheetId,
+      draft, spreadsheetId, snapshotsEnabled: event.detail.snapshotsEnabled,
       sessionId: crypto.randomUUID(),
     };
     editor.load(draft.exercises);
@@ -132,6 +132,10 @@ form.addEventListener("submit", async (event) => {
     });
   } catch (error) {
     return showStatus(String(error.message || "請確認實際完成的組數。"), "error");
+  }
+  if (!active.snapshotsEnabled) {
+    delete prepared.records.snapshots;
+    for (const set of prepared.records.sets) delete set.planned_set_index;
   }
   pending = prepared;
   setBusy(true);

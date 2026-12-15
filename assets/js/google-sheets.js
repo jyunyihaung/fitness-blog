@@ -1,3 +1,4 @@
+import { SNAPSHOT_TABLE, SNAPSHOT_HEADERS, SNAPSHOT_LINKS, matchSlots, revisionOf } from "./training-snapshot.js";
 import { AppError, googleApiError, schemaError } from "./app-error.js";
 import { parseExercises, planExerciseSync } from "./exercises.js";
 import { PLAN_TITLES, PLAN_HEADERS, PLAN_SCHEMA_VERSION } from "./training-plan-model.js";
@@ -127,14 +128,16 @@ export async function createTrainingSpreadsheet(accessToken) {
     method: "POST",
     body: JSON.stringify({
       properties: { title: "Powerlifting Training Tracker" },
-      sheets: [...SHEET_TITLES, ...PLAN_TITLES].map((title) => ({ properties: { title } })),
+      sheets: [...SHEET_TITLES, ...PLAN_TITLES, SNAPSHOT_TABLE].map(title => ({ properties: {
+        title, gridProperties: { columnCount: Math.max(26, (PLAN_HEADERS[title] ?? SNAPSHOT_HEADERS).length) },
+      } })),
     }),
   });
   const spreadsheetId = spreadsheet.spreadsheetId;
   const now = new Date().toISOString();
-  const data = Object.entries({ ...HEADERS, ...PLAN_HEADERS }).map(([title, headers]) => ({
+  const data = Object.entries({ ...HEADERS, ...PLAN_HEADERS, [SNAPSHOT_TABLE]: SNAPSHOT_HEADERS }).map(([title, headers]) => ({
     range: title + "!A1",
-    values: [[...headers, ...(EXECUTION_LINK_HEADERS[title] ?? [])]],
+    values: [[...headers, ...(EXECUTION_LINK_HEADERS[title] ?? []), ...(SNAPSHOT_LINKS[title] ?? [])]],
   }));
   data.push(
     { range: "Schema!A2", values: [["app_id", "powerlifting-training-tracker"], ["schema_version", "1"], ["created_at", now], ["last_migrated_at", now], ["training_plan_schema_version", PLAN_SCHEMA_VERSION]] },
@@ -358,6 +361,18 @@ export async function deleteWorkoutRecord(spreadsheetId, accessToken, sessionId)
   if (!session) throw new Error("找不到要刪除的訓練紀錄，資料可能已被修改。");
   const setRows = context.sets.rows.filter((row) => row.record.session_id === sessionId).map((row) => row.rowIndex);
   const requests = buildWorkoutDeleteRequests(context.sheetIds, session.rowIndex, setRows);
+  if (session.record.plan_revision) {
+    const data = await snapshotTable(spreadsheetId, accessToken, context.sheetIds);
+    if (context.sessions.rows.filter(row => row.record.session_id === sessionId).length !== 1) {
+      throw new AppError("linked_record_conflict");
+    }
+    for (const { record, rowIndex } of data.rows.reverse()) {
+      if (record.session_id === sessionId) requests.push({ deleteDimension: { range: {
+        sheetId: context.sheetIds.get(SNAPSHOT_TABLE), dimension: "ROWS",
+        startIndex: rowIndex, endIndex: rowIndex + 1,
+      } } });
+    }
+  }
   await apiRequest(`${API_BASE}/${encodeURIComponent(spreadsheetId)}:batchUpdate`, accessToken, {
     method: "POST",
     body: JSON.stringify({ requests }),
@@ -396,6 +411,7 @@ export async function replaceWorkoutRecord(spreadsheetId, accessToken, sessionId
     return {
       ...original, ...set, session_id: sessionId,
       planned_set_id: original?.planned_set_id || "",
+      planned_set_index: original?.planned_set_index || "",
       created_at: original?.created_at || set.created_at,
       updated_at: now,
     };
@@ -587,6 +603,15 @@ export async function syncUsedExercises(spreadsheetId, accessToken, workoutExerc
 export { HEADERS };
 
 
+async function snapshotTable(spreadsheetId, token, sheetIds) {
+  if (!Number.isInteger(sheetIds.get(SNAPSHOT_TABLE))) throw new AppError("linked_schema_missing");
+  const [rows] = await readRanges(spreadsheetId, token, [SNAPSHOT_TABLE]);
+  const data = sheetRowRecords(rows ?? []);
+  if (SNAPSHOT_HEADERS.some(key => !data.headers.includes(key)) ||
+      new Set(data.headers).size !== data.headers.length) throw new AppError("linked_schema_missing");
+  return data;
+}
+
 // Phase 3: linked records require optional columns but preserve v1 CRUD.
 // Check the stable session_id on retry after an uncertain API response.
 export async function appendLinkedWorkoutRecord(spreadsheetId, accessToken, record) {
@@ -619,6 +644,25 @@ export async function appendLinkedWorkoutRecord(spreadsheetId, accessToken, reco
     if (missing.length) throw new AppError("linked_schema_missing");
     if (headers.length !== new Set(headers).size) throw schemaError();
   }
+  const requests = [];
+  if (record.snapshots) {
+    if (!sessionHeaders.includes("plan_revision") || !setHeaders.includes("planned_set_index")) {
+      throw new AppError("linked_schema_missing");
+    }
+    if (!matchSlots(record.session, record.snapshots, record.sets)) throw new AppError("linked_record_conflict");
+    const table = await snapshotTable(spreadsheetId, accessToken, sheetIds);
+    const revision = await revisionOf(record.snapshots);
+    record = { ...record, session: { ...record.session, plan_revision: revision } };
+    const existing = table.rows.map(r => r.record).filter(r => r.session_id === record.session.session_id);
+    const saved = sessions.rows.some(r => r.record.session_id === record.session.session_id);
+    if (saved ? await revisionOf(existing) !== revision : existing.length > 0) {
+      throw new AppError("linked_record_conflict");
+    }
+    requests.push({ appendCells: {
+      sheetId: sheetIds.get(SNAPSHOT_TABLE), fields: "userEnteredValue",
+      rows: record.snapshots.map(row => toAppendRow(table.headers, row)),
+    } });
+  }
   const sameId = sessions.rows.filter(({ record: row }) => row.session_id === record.session.session_id);
   if (sameId.length > 1) throw new Error("發現重複工作階段 ID，請先確認試算表資料。");
   if (sameId.length) {
@@ -634,18 +678,18 @@ export async function appendLinkedWorkoutRecord(spreadsheetId, accessToken, reco
     const sameFields = (left, right, keys) => keys.every(key =>
       String(left[key] ?? "").trim() === String(right[key] ?? "").trim());
     const byId = new Map(storedSets.map(set => [set.set_id, set]));
-    const matches = sameFields(stored, record.session, [...HEADERS.Sessions, "plan_id", "planned_workout_id"])
+    const matches = sameFields(stored, record.session, [...HEADERS.Sessions, "plan_id", "planned_workout_id", "plan_revision"])
       && storedSets.length === record.sets.length && byId.size === storedSets.length
       && new Set(record.sets.map(set => set.set_id)).size === record.sets.length
       && record.sets.every(set => byId.has(set.set_id)
-        && sameFields(byId.get(set.set_id), set, [...HEADERS.Sets, "planned_set_id"]));
+        && sameFields(byId.get(set.set_id), set, [...HEADERS.Sets, "planned_set_id", "planned_set_index"]));
     if (!matches) throw new AppError("linked_record_conflict");
     return { sessionId: record.session.session_id, alreadyExists: true };
   }
   await apiRequest(base + ":batchUpdate", accessToken, {
     method: "POST",
     body: JSON.stringify({
-      requests: buildWorkoutAppendRequests(sheetIds, sessionHeaders, setHeaders, record),
+      requests: [...buildWorkoutAppendRequests(sheetIds, sessionHeaders, setHeaders, record), ...requests],
     }),
   });
   return { sessionId: record.session.session_id, alreadyExists: false };

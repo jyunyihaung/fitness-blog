@@ -169,6 +169,9 @@ test("Plan manager activates the legacy schema, creates and edits a plan" + (rec
   await expect(page.locator("[data-plan-run-exercises] [data-set]")).toHaveCount(3);
   await expect(page.locator("[data-plan-run-exercises] .plan-execution-target").first())
     .toContainText("RPE 5");
+  // Simulate a coach editing the sheet after the workout has started.
+  dataRows[0][getCol("load_rpe")] = "9";
+  expect(sheets.get("SessionPlanSets").rows).toHaveLength(1);
   // The original plan's Record field is displayed under each prescribed
   // target, but never becomes an actual-set note automatically.
   const firstSet = page.locator("[data-plan-run-exercises] [data-set]").first();
@@ -275,6 +278,11 @@ test("Plan manager activates the legacy schema, creates and edits a plan" + (rec
   expect(actual[actualColumns.indexOf("rpe")]).toBe("6");
   expect(actual[actualColumns.indexOf("notes")]).toBe("");
   // Exercise identity survives the complete list -> editor -> Sheets path.
+  const snapshots = sheets.get("SessionPlanSets").rows;
+  expect(snapshots).toHaveLength(4);
+  expect(snapshots[1][snapshots[0].indexOf("load_rpe")]).toBe("5");
+  expect(actual[actualColumns.indexOf("planned_set_index")]).toBe("1");
+  expect(session[sessionColumns.indexOf("plan_revision")]).toMatch(/^v1-[a-f0-9]{64}$/);
   const originalSetId = actual[actualColumns.indexOf("set_id")];
   const originalPlanSetId = actual[actualColumns.indexOf("planned_set_id")];
   const originalCreatedAt = actual[actualColumns.indexOf("created_at")];
@@ -307,6 +315,11 @@ test("Plan manager activates the legacy schema, creates and edits a plan" + (rec
   await expect(history).toContainText("已對應 · Renamed Pause Squat（目前課表為 Pause Squat） · 65 kg");
   await expect(history).toContainText("額外組（無處方 ID） · Renamed Pause Squat · 55 kg");
   await expect(history).toContainText("未找到紀錄的處方");
+  await history.locator("summary").click();
+  await expect(history.locator("ol li")).toHaveCount(3);
+  await expect(history.locator("ol li").first()).toContainText("RPE 5 ｜ 實際 65 kg");
+  await expect(history.locator("ol li").nth(1)).toContainText("未記錄");
+  await expect(history.locator("ol")).not.toContainText("55 kg");
   // Hold an older response until the next day is already visible.
   let release;
   const held = new Promise(resolve => { release = resolve; });

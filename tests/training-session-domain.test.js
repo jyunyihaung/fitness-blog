@@ -167,3 +167,21 @@ describe("Opt-in session linkage migration", () => {
     })).toThrow("重複");
   });
 });
+
+describe("Phase 4.2 snapshot identity", () => {
+  it("keeps every original slot when only the middle legacy set and an extra are saved", () => {
+    const source = row({ exercise_group_id: "", target_sets: "3", load_rpe: "7" });
+    const draft = buildPlannedTrainingDraft(plan, workout([source]));
+    source.load_rpe = "9";
+    const middle = { ...draft.exercises[0].sets[1], completed: true, weightKg: "65", rpe: "6" };
+    const extra = { ...middle, plannedSetId: "", plannedSetIndex: "" };
+    const save = sets => prepareCompletedPlannedWorkout(draft, [{ ...draft.exercises[0], sets }],
+      { sessionId: "session" }).records;
+    const saved = save([extra, middle]);
+    expect(saved.snapshots.map(s => s.planned_set_index)).toEqual(["1", "2", "3"]);
+    expect(saved.snapshots.every(s => s.load_rpe === "7")).toBe(true);
+    expect(saved.sets.map(s => s.planned_set_index)).toEqual(["", "2"]);
+    expect(() => save([middle, middle])).toThrow("組序");
+    expect(() => save([{ ...middle, plannedSetIndex: "4" }])).toThrow("組序");
+  });
+});

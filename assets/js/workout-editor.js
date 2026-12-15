@@ -69,6 +69,7 @@ export function createWorkoutEditor(root, { completionEnabled = false, planMode 
       const plannedSetId = values ? values.plannedSetId : "";
       const target = values ? values.target : "額外增加的組數（無原始處方）";
       set.dataset.plannedSetId = plannedSetId || "";
+      set.dataset.plannedSetIndex = values?.plannedSetIndex || "";
       set.dataset.plannedTarget = target || "";
       const note = document.createElement("p");
       note.className = "plan-execution-target";
@@ -113,7 +114,7 @@ export function createWorkoutEditor(root, { completionEnabled = false, planMode 
       category: exercise.querySelector("[data-exercise-category]").value,
       sets: Array.from(exercise.querySelectorAll("[data-set]"))
         .map((set) => planMode ? readPlanSet(set, readSet(set)) : executionMode ? {
-          ...readSet(set), plannedSetId: set.dataset.plannedSetId || "",
+          ...readSet(set), plannedSetIndex: set.dataset.plannedSetIndex || "",
         } : readSet(set))
         .filter((set) => !completedOnly || set.completed),
     })).filter((exercise) => !completedOnly || exercise.sets.length > 0);

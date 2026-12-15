@@ -1,5 +1,6 @@
 // Phase 1: opt-in, additive Training Plan sheets next to the unchanged v1 records.
 // No completed Sessions/Sets are created from prescriptions.
+import { SNAPSHOT_TABLE, SNAPSHOT_HEADERS, SNAPSHOT_LINKS, matchSlots, revisionOf } from "./training-snapshot.js";
 import { linkTrainingDay } from "./training-plan-links.js";
 import { readRanges, validateSpreadsheet } from "./google-sheets.js";
 import { PLAN_HEADERS, PLAN_TITLES, PLAN_SCHEMA_VERSION, validateTrainingPlanRecords } from "./training-plan-model.js";
@@ -134,7 +135,7 @@ export async function enableTrainingPlanStorage(spreadsheetId, token) {
   const metadataUrl = baseUrl + "?fields=" + encodeURIComponent("sheets.properties(sheetId,title)");
   let metadata = await sheetsRequest(metadataUrl, token);
   const existing = sheetIdsFromMetadata(metadata);
-  const missing = PLAN_TITLES.filter((title) => !existing.has(title));
+  const missing = [...PLAN_TITLES, SNAPSHOT_TABLE].filter((title) => !existing.has(title));
   const [schemaValues] = await readRanges(spreadsheetId, token, ["Schema!A:B"]);
   const schema = readSheetRows(schemaValues ?? []);
   const rows = schema.rows.filter((r) => r.record.key === VERSION_KEY);
@@ -144,15 +145,25 @@ export async function enableTrainingPlanStorage(spreadsheetId, token) {
   if (missing.length) {
     await sheetsRequest(baseUrl + ":batchUpdate", token, {
       method: "POST", body: JSON.stringify({
-        requests: missing.map((title) => ({ addSheet: { properties: { title } } })),
+        requests: missing.map(title => ({ addSheet: { properties: {
+          title, gridProperties: { columnCount: Math.max(26, (PLAN_HEADERS[title] ?? SNAPSHOT_HEADERS).length) },
+        } } })),
       }),
     });
     metadata = await sheetsRequest(metadataUrl, token);
   }
   const sheetIds = sheetIdsFromMetadata(metadata);
-  const headerRows = await readRanges(spreadsheetId, token, PLAN_TITLES.map((t) => t + "!1:1"));
+  const headerRows = await readRanges(spreadsheetId, token, [...PLAN_TITLES, SNAPSHOT_TABLE].map((t) => t + "!1:1"));
   const byTitle = Object.fromEntries(PLAN_TITLES.map((title, i) => [title, headerRows[i] ?? []]));
   const repairs = buildPlanHeaderRepairData(byTitle);
+  const snapshotHeaders = readSheetRows(headerRows.at(-1) ?? []).headers;
+  if (snapshotHeaders.length && !snapshotHeaders.includes("session_id")) {
+    throw new Error("SessionPlanSets 缺少 session_id，請先檢查同名工作表。");
+  }
+  const missingFields = SNAPSHOT_HEADERS.filter(key => !snapshotHeaders.includes(key));
+  if (missingFields.length) repairs.push({
+    range: SNAPSHOT_TABLE + "!" + columnName(snapshotHeaders.length + 1) + "1", values: [missingFields],
+  });
   if (repairs.length) {
     await sheetsRequest(baseUrl + "/values:batchUpdate", token, {
       method: "POST", body: JSON.stringify({ valueInputOption: "RAW", data: repairs }),
@@ -164,7 +175,7 @@ export async function enableTrainingPlanStorage(spreadsheetId, token) {
   const linkRepairs = buildExecutionHeaderRepairs({
     Sessions: linkHeaders[0]?.[0] ?? [],
     Sets: linkHeaders[1]?.[0] ?? [],
-  });
+  }, SNAPSHOT_LINKS);
   if (linkRepairs.length) {
     await sheetsRequest(baseUrl + "/values:batchUpdate", token, {
       method: "POST", body: JSON.stringify({ valueInputOption: "RAW", data: linkRepairs }),
@@ -191,8 +202,9 @@ export async function enableTrainingPlanStorage(spreadsheetId, token) {
 
 // Read-only. Does not auto-create tabs or migrate existing user workbooks.
 export async function listTrainingPlanRecords(spreadsheetId, token) {
-  const { rowsByTitle } = await planReadContext(spreadsheetId, token);
+  const { rowsByTitle, sheetIds } = await planReadContext(spreadsheetId, token);
   return {
+    snapshotsEnabled: sheetIds.has(SNAPSHOT_TABLE),
     plans: rowsByTitle.TrainingPlans.rows.map((r) => r.record),
     workouts: rowsByTitle.PlannedWorkouts.rows.map((r) => r.record),
     sets: rowsByTitle.PlannedSets.rows.map((r) => r.record),
@@ -414,5 +426,25 @@ export async function readTrainingDayLinks(spreadsheetId, token, planId, workout
     }
     return rows.map(row => row.record);
   });
-  return linkTrainingDay({ plans, workouts, prescriptions, sessions, sets }, planId, workoutId);
+  const result = linkTrainingDay({ plans, workouts, prescriptions, sessions, sets }, planId, workoutId);
+  const groups = result.sessions.filter(group => group.session.plan_revision);
+  if (!groups.length) return result;
+  // A missing or damaged snapshot must not replace historical targets with today's plan.
+  let table;
+  try {
+    const [values] = await readRanges(spreadsheetId, token, [SNAPSHOT_TABLE]);
+    table = readSheetRows(values ?? []);
+  } catch {
+    result.snapshotReadFailed = true;
+    return result;
+  }
+  if (SNAPSHOT_HEADERS.some(key => !table.headers.includes(key))) return result;
+  const bySession = new Map(groups.map(group => [group.session.session_id, []]));
+  for (const { record } of table.rows) bySession.get(record.session_id)?.push(record);
+  await Promise.all(groups.map(async group => {
+    const rows = bySession.get(group.session.session_id);
+    if (await revisionOf(rows) !== group.session.plan_revision) return;
+    group.slots = matchSlots(group.session, rows, group.entries.map(entry => entry.set));
+  }));
+  return result;
 }
