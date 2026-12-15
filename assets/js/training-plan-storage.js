@@ -1,5 +1,6 @@
 // Phase 1: opt-in, additive Training Plan sheets next to the unchanged v1 records.
 // No completed Sessions/Sets are created from prescriptions.
+import { linkTrainingDay } from "./training-plan-links.js";
 import { readRanges, validateSpreadsheet } from "./google-sheets.js";
 import { PLAN_HEADERS, PLAN_TITLES, PLAN_SCHEMA_VERSION, validateTrainingPlanRecords } from "./training-plan-model.js";
 import { exercisesToPlannedRows, validatePlannedDayReplacement } from "./training-plan-editor.js";
@@ -393,4 +394,25 @@ export async function replacePlannedDayExercises(spreadsheetId, token, workoutId
   ));
   await sheetsRequest(baseUrl + ":batchUpdate", token, { method: "POST", body: JSON.stringify({ requests }) });
   return { workoutId, exerciseCount: exercises.length, setCount: next.length };
+}
+
+// One read on demand, including the latest saved plan (never unsaved editor input).
+export async function readTrainingDayLinks(spreadsheetId, token, planId, workoutId) {
+  const requirements = {
+    TrainingPlans: ["plan_id"],
+    PlannedWorkouts: ["workout_id", "plan_id"],
+    PlannedSets: ["planned_set_id", "workout_id", "exercise_name", "item_kind"],
+    Sessions: ["session_id", "plan_id", "planned_workout_id", "training_date"],
+    Sets: ["set_id", "session_id", "planned_set_id", "exercise_name", "weight_kg", "reps", "rpe"],
+  };
+  const titles = Object.keys(requirements);
+  const ranges = await readRanges(spreadsheetId, token, titles);
+  const [plans, workouts, prescriptions, sessions, sets] = titles.map((title, index) => {
+    const { headers, rows } = readSheetRows(ranges[index] ?? []);
+    if (requirements[title].some(key => !headers.includes(key))) {
+      throw new Error("訓練關聯查詢缺少欄位。");
+    }
+    return rows.map(row => row.record);
+  });
+  return linkTrainingDay({ plans, workouts, prescriptions, sessions, sets }, planId, workoutId);
 }

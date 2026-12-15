@@ -2,7 +2,7 @@ import { appState } from "./app-state.js";
 import { googleAuth } from "./auth-service.js";
 import { createTrainingPlanRecords } from "./training-plan-model.js";
 import {
-  createTrainingPlan, listTrainingPlanRecords, replacePlannedDayExercises,
+  createTrainingPlan, listTrainingPlanRecords, readTrainingDayLinks, replacePlannedDayExercises,
   updatePlannedWorkout, updateTrainingPlanMetadata,
 } from "./training-plan-storage.js";
 import { createBlankNormalizedPlan, groupTrainingPlan, parseLocalPlanJson } from "./training-plan-view.js";
@@ -118,6 +118,61 @@ function renderTabs(container, data, selected, label) {
   }
 }
 
+function renderLinks(output, result) {
+  const { sessions, targets, issues } = result;
+  output.replaceChildren(textNode("p", sessions.length
+    ? "本日關聯訓練共 " + sessions.length + " 次。"
+    : "找不到可確認的本日訓練紀錄。"));
+  output.append(textNode("p", "依目前已儲存的課表比對，訓練當時的處方可能不同。"));
+  if (issues.length) output.append(textNode("p", "有 " + issues.length + " 筆識別碼缺漏、重複或不一致，已排除。"));
+  const labels = { linked: "已對應", extra: "額外組（無處方 ID）", unresolved: "找不到對應處方" };
+  for (const { session, entries } of sessions) {
+    output.append(textNode("h4", session.training_date + " · " + (session.title || "訓練紀錄")));
+    if (!entries.length) output.append(textNode("p", "沒有可識別的組數。"));
+    const list = document.createElement("ul");
+    for (const { set, kind, prescription } of entries) {
+      const original = prescription && prescription.exercise_name !== set.exercise_name
+        ? "（目前課表為 " + prescription.exercise_name + "）" : "";
+      const weight = set.weight_kg ? set.weight_kg + " kg" : "重量未填";
+      const reps = set.reps ? set.reps + " 次" : "次數未填";
+      list.append(textNode("li", labels[kind] + " · " + set.exercise_name + original +
+        " · " + weight + " × " + reps + (set.rpe ? " · RPE " + set.rpe : "")));
+    }
+    output.append(list);
+  }
+  if (targets.some(({ prescription, matches }) => matches.length &&
+      (matches.length > 1 || Number(prescription.target_sets) > 1))) {
+    output.append(textNode("p", "部分處方包含多組或多筆紀錄，無法確認各組是否重複。"));
+  }
+  const missing = targets.filter(target => !target.matches.length);
+  if (missing.length) output.append(textNode("p", "未找到紀錄的處方：" +
+    missing.map(target => target.prescription.exercise_name).join("、")));
+}
+
+function addHistoryLookup(day) {
+  const button = textNode("button", "查看本日訓練紀錄", "button compact-button");
+  button.type = "button";
+  const output = document.createElement("div");
+  output.dataset.planHistory = "";
+  output.setAttribute("aria-live", "polite");
+  daySummary.append(button, output);
+  button.addEventListener("click", async () => {
+    if (button.disabled || saving) return;
+    button.disabled = true;
+    output.textContent = "正在讀取訓練紀錄…";
+    try {
+      const { spreadsheetId, token } = await getCredentials();
+      if (!output.isConnected || spreadsheetId !== getConnection().id) return;
+      const result = await readTrainingDayLinks(spreadsheetId, token, day.plan_id, day.workout_id);
+      if (output.isConnected && spreadsheetId === getConnection().id) renderLinks(output, result);
+    } catch {
+      output.textContent = "無法比對訓練紀錄，請確認連線、課表 ID 及設定中的訓練計畫資料表。";
+    } finally {
+      button.disabled = saving;
+    }
+  });
+}
+
 function renderDay() {
   const day = selectedDay();
   daySummary.replaceChildren();
@@ -138,6 +193,7 @@ function renderDay() {
   field(workoutForm, "planned_date").value = day.planned_date ?? "";
   field(workoutForm, "notes").value = day.notes ?? "";
   if (day.notes) daySummary.append(textNode("p", day.notes, "plan-day-notes"));
+  addHistoryLookup(day);
   planEditor.load(plannedRowsToExercises(day.items));
 }
 
