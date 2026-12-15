@@ -229,6 +229,36 @@ test("Plan manager activates the legacy schema, creates and edits a plan", async
   expect(editedRows[0][actualColumns.indexOf('created_at')]).toBe(originalCreatedAt);
   expect(editedRows[1][actualColumns.indexOf('set_id')]).not.toBe(originalSetId);
   expect(editedRows[1][actualColumns.indexOf('planned_set_id')]).toBe('');
+  // Inspect the edited session from its plan without touching either table.
+  const beforeLookup = JSON.stringify([...sheets]);
+  await page.locator('[data-route-link="/training-plan"]').click();
+  const lookup = page.getByRole("button", { name: "查看本日訓練紀錄" });
+  await lookup.click();
+  const history = page.locator("[data-plan-history]");
+  await expect(history).toContainText("已對應 · Renamed Pause Squat（目前課表為 Pause Squat） · 65 kg");
+  await expect(history).toContainText("額外組（無處方 ID） · Renamed Pause Squat · 55 kg");
+  await expect(history).toContainText("未找到紀錄的處方");
+  // Hold an older response until the next day is already visible.
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  const isLookup = url => url.searchParams.getAll("ranges").includes("TrainingPlans") &&
+    url.searchParams.getAll("ranges").includes("Sets");
+  await page.route(isLookup, async route => {
+    await held;
+    await route.fallback();
+  }, { times: 1 });
+  const pending = page.waitForRequest(req => isLookup(new URL(req.url())));
+  await lookup.click();
+  await pending;
+  await page.locator('[data-plan-day="2"]').click();
+  await lookup.click();
+  await expect(history).toContainText("找不到可確認的本日訓練紀錄");
+  const finished = page.waitForResponse(res => isLookup(new URL(res.url())));
+  release();
+  await (await finished).finished();
+  await expect(history).not.toContainText("65 kg");
+  expect(JSON.stringify([...sheets])).toBe(beforeLookup);
+  await page.locator('[data-route-link="/records"]').click();
   // Removing the original group member does not transfer its link to the extra.
   const extraId = editedRows[1][actualColumns.indexOf('set_id')];
   await page.locator('[data-records-output]').getByRole('button', { name: '編輯', exact: true }).click();
