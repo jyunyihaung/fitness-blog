@@ -1,0 +1,288 @@
+{
+  "version": 1,
+  "title": "健力三項・三日預設課表",
+  "days": [
+    [
+      {
+        "name": "3-1-0 Squat",
+        "category": "squat",
+        "count": 1,
+        "reps": {
+          "kind": "fixed",
+          "value": 3
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 4
+        },
+        "notes": "離心3秒，底部停1秒，起來快"
+      },
+      {
+        "name": "Pause Squat",
+        "category": "squat",
+        "count": 2,
+        "reps": {
+          "kind": "fixed",
+          "value": 4
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 5
+        },
+        "notes": "底部暫停1秒"
+      },
+      {
+        "name": "CG pause press",
+        "category": "bench",
+        "count": 1,
+        "reps": {
+          "kind": "fixed",
+          "value": 3
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 4
+        },
+        "notes": "窄握臥推，暫停"
+      },
+      {
+        "name": "CG pause press",
+        "category": "bench",
+        "count": 3,
+        "reps": {
+          "kind": "fixed",
+          "value": 5
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 5
+        }
+      },
+      {
+        "name": "RDL",
+        "category": "deadlift",
+        "count": 2,
+        "reps": {
+          "kind": "range",
+          "min": 8,
+          "max": 10
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 7
+        }
+      },
+      {
+        "name": "啞鈴肩推",
+        "category": "accessory",
+        "count": 2,
+        "reps": {
+          "kind": "range",
+          "min": 6,
+          "max": 8
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 7
+        }
+      },
+      {
+        "name": "啞鈴肩推",
+        "category": "accessory",
+        "count": 2,
+        "reps": {
+          "kind": "range",
+          "min": 10,
+          "max": 12
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 7
+        }
+      }
+    ],
+    [
+      {
+        "name": "KB swing",
+        "category": "accessory",
+        "count": 3,
+        "reps": {
+          "kind": "fixed",
+          "value": 20
+        },
+        "load": {
+          "kind": "unspecified"
+        }
+      },
+      {
+        "name": "Lateral jump",
+        "category": "accessory",
+        "count": 3,
+        "reps": {
+          "kind": "fixed",
+          "value": 20
+        },
+        "load": {
+          "kind": "bodyweight"
+        }
+      },
+      {
+        "name": "2 CT pause press",
+        "category": "bench",
+        "count": 1,
+        "reps": {
+          "kind": "fixed",
+          "value": 3
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 4
+        }
+      },
+      {
+        "name": "Pause press",
+        "category": "bench",
+        "count": 2,
+        "reps": {
+          "kind": "fixed",
+          "value": 5
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 5
+        }
+      },
+      {
+        "name": "Halting DL 1+1",
+        "category": "deadlift",
+        "count": 2,
+        "reps": {
+          "kind": "fixed",
+          "value": 3
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 4
+        }
+      },
+      {
+        "name": "Halting DL 1+2",
+        "category": "deadlift",
+        "count": 1,
+        "reps": {
+          "kind": "fixed",
+          "value": 1
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 5
+        }
+      },
+      {
+        "name": "Pull ups",
+        "category": "accessory",
+        "count": 2,
+        "reps": {
+          "kind": "until_rpe",
+          "rpe": 7
+        },
+        "load": {
+          "kind": "bodyweight"
+        }
+      },
+      {
+        "name": "Leg curl",
+        "category": "accessory",
+        "count": 2,
+        "reps": {
+          "kind": "fixed",
+          "value": 10
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 7
+        }
+      },
+      {
+        "name": "Back extension",
+        "category": "accessory",
+        "count": 2,
+        "reps": {
+          "kind": "fixed",
+          "value": 10
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 7
+        }
+      }
+    ],
+    [
+      {
+        "name": "Squat",
+        "category": "squat",
+        "count": 2,
+        "reps": {
+          "kind": "fixed",
+          "value": 3
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 4
+        }
+      },
+      {
+        "name": "Pause press",
+        "category": "bench",
+        "count": 1,
+        "reps": {
+          "kind": "fixed",
+          "value": 2
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 5
+        }
+      },
+      {
+        "name": "Pause press",
+        "category": "bench",
+        "count": 2,
+        "reps": {
+          "kind": "fixed",
+          "value": 4
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 5
+        }
+      },
+      {
+        "name": "DL",
+        "category": "deadlift",
+        "count": 1,
+        "reps": {
+          "kind": "fixed",
+          "value": 1
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 4
+        }
+      },
+      {
+        "name": "DL",
+        "category": "deadlift",
+        "count": 2,
+        "reps": {
+          "kind": "fixed",
+          "value": 3
+        },
+        "load": {
+          "kind": "rpe_target",
+          "rpe": 5
+        }
+      }
+    ]
+  ]
+}
