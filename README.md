@@ -88,6 +88,16 @@ parsing/validation/progress, and Sessions/Sets/Goals batch request construction.
 * _includes
 * .github
 
+## Default training plan
+
+New Google Sheets created by Fitness Blog include an editable Week 1, Day 1–3
+starter plan. The public prescription template is
+`assets/data/default-training-plan.json`; it contains target sets, reps and
+RPE, not anyone's actual training weights or completed workouts.
+Existing workbooks are not changed on refresh. Choose **加入／選擇三日預設課表**
+on the training plan page to add a starter if one is missing, or select the
+existing starter. There is no automatic duplication or copying into later weeks.
+
 ## Connect Google Sheets
 
 1. Create the `Sessions` and `Sets` sheets using the headers in

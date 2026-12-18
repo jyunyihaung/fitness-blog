@@ -352,6 +352,22 @@ test("Plan manager activates the legacy schema, creates and edits a plan" + (rec
   expect(sheets.get('Sets').rows).toHaveLength(2);
   expect(sheets.get('Sets').rows[1][actualColumns.indexOf('set_id')]).toBe(extraId);
   expect(sheets.get('Sets').rows[1][actualColumns.indexOf('planned_set_id')]).toBe('');
+  // Existing users explicitly add the public starter; selecting it again is read-only.
+  const beforeStarterHistory = JSON.stringify([sheets.get("Sessions"), sheets.get("Sets"), sheets.get("SessionPlanSets")]);
+  const beforeStarterPlans = sheets.get("TrainingPlans").rows.length;
+  const beforeStarterSets = sheets.get("PlannedSets").rows.length;
+  await page.locator('[data-route-link="/training-plan"]').click();
+  const starterButton = page.locator("[data-plan-create-default]");
+  await starterButton.click();
+  await expect(page.locator("[data-plan-status]")).toContainText("已建立 Week 1 三日預設課表");
+  expect(sheets.get("TrainingPlans").rows).toHaveLength(beforeStarterPlans + 1);
+  expect(sheets.get("PlannedSets").rows).toHaveLength(beforeStarterSets + 39);
+  const starterId = await page.locator("[data-plan-select]").inputValue();
+  await starterButton.click();
+  await expect(page.locator("[data-plan-status]")).toContainText("已選擇既有預設課表");
+  await expect(page.locator("[data-plan-select]")).toHaveValue(starterId);
+  expect(sheets.get("TrainingPlans").rows).toHaveLength(beforeStarterPlans + 1);
+  expect(JSON.stringify([sheets.get("Sessions"), sheets.get("Sets"), sheets.get("SessionPlanSets")])).toBe(beforeStarterHistory);
   expect(errors).toEqual([]);
 });
 

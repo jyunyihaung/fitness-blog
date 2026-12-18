@@ -1,6 +1,7 @@
 import { appState } from "./app-state.js";
 import { googleAuth } from "./auth-service.js";
 import { createTrainingPlanRecords } from "./training-plan-model.js";
+import { DEFAULT_TRAINING_PLAN_SOURCE, loadDefaultTrainingPlanRecords } from "./default-training-plan.js";
 import {
   createTrainingPlan, listTrainingPlanRecords, readTrainingDayLinks, replacePlannedDayExercises,
   updatePlannedWorkout, updateTrainingPlanMetadata,
@@ -292,6 +293,30 @@ dayTabs.addEventListener("click", (event) => {
   if (!button) return;
   dayNumber = Number(button.dataset.planDay);
   renderPlan();
+});
+
+// Existing workbooks are never seeded on a read or refresh. An explicit
+// action adds one starter, or selects the already-added copy without writing.
+page.querySelector("[data-plan-create-default]").addEventListener("click", () => {
+  operation(async () => {
+    const { spreadsheetId, token } = await getCredentials();
+    const existing = await listTrainingPlanRecords(spreadsheetId, token);
+    const starter = existing.plans.find(plan => plan.source_sheet === DEFAULT_TRAINING_PLAN_SOURCE);
+    let planId = starter?.plan_id;
+    if (!starter) {
+      const next = await loadDefaultTrainingPlanRecords({
+        status: existing.plans.length ? "draft" : "active",
+      });
+      if (getConnection().id !== spreadsheetId) throw new Error("Google Sheet 已切換，請重新操作。");
+      await createTrainingPlan(spreadsheetId, token, next);
+      planId = next.plan.plan_id;
+    }
+    if (getConnection().id !== spreadsheetId) return;
+    weekNumber = 1;
+    dayNumber = 1;
+    await reload(planId);
+    showStatus(starter ? "已選擇既有預設課表。" : "已建立 Week 1 三日預設課表。", "success");
+  });
 });
 
 createForm.addEventListener("submit", (event) => {
